@@ -1,4 +1,57 @@
+  Architecture map
+
+  ┌───────────────────┬────────────────────────────────────────────────────────────────────────────────┐
+  │ File              │ Responsibility                                                                 │
+  ├───────────────────┼────────────────────────────────────────────────────────────────────────────────┤
+  │ package.json      │ ESM project; deps: ws, dotenv only                                             │
+  │ server.js         │ Native http static server + /ws WebSocket stream + REST /api/*                 │
+  │ exchange.js       │ Thrad mock RTB — 8 merchants, intent scoring, auction bids                     │
+  │ agents.js         │ LLM/heuristic intent extraction, 3-turn negotiation, PoC signing, CPIM/ACR/NMY │
+  │ public/index.html │ Tailwind dashboard — lifecycle chips, bids, terminal, receipt                  │
+  │ .env.example      │ OPENAI_API_KEY, OPENAI_MODEL, PORT                                             │
+  └───────────────────┴────────────────────────────────────────────────────────────────────────────────┘
+
+  Pipeline flow
+
+  mermaid flowchart
+
+  flowchart LR
+    A[User prompt] --> B[Context proxy]
+    B --> C[Intent schema]
+    C --> D[RTB auction]
+    D --> E[Top merchant bid]
+    E --> F[3-turn negotiation]
+    F --> G[Proof of Conversion]
+    G --> H[Metrics + receipt]
+
+  What’s in place
+
+  • package.json — npm start / npm run dev (--watch)
+  • server.js — serves /public, WebSocket { type: "run", prompt }, REST POST /api/pipeline
+  • exchange.js — 8 merchants with margins, floors, keywords, match scoring
+  • agents.js — OpenAI JSON intent (with heuristic fallback), negotiation, HMAC attribution token
+  • public/index.html — live UI wired to WebSocket events
+
+  Run it
+
+  cd /home/user/code/foxreymann/adtech
+  cp .env.example .env   # optional: add OPENAI_API_KEY
+  npm install
+  npm start
+
+  Open http://localhost:3847, click Run pipeline, or:
+
+  curl -s -X POST http://localhost:3847/api/pipeline \
+    -H 'Content-Type: application/json' \
+    -d '{"prompt":"Find the fastest delivery option for a developer workstation under £2500 in London"}'
+
+  Without an API key, the heuristic parser still produces a full run (verified: NovaForge settles at £2069 with Thrad PoC + metrics).
+
+  The server is running in the background on port 3847. Say if you want a README, stricter LLM prompts, or multi-merchant parallel negotiations.
+
+
 ### Project Description
+
 Braid Protocol is an autonomous, privacy-preserving micro-negotiation and ad insertion framework built entirely in vanilla JavaScript with minimal dependencies, enabling AI shopping agents to safely expose anonymized commercial intent to an ad exchange, haggle transaction terms with automated merchant bots, and natively settle purchases with secure ad attribution.
 
 ### Environment & Constraint Rules
