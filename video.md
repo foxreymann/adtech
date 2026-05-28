@@ -1,0 +1,1 @@
+Braid Protocol is an autonomous, privacy-preserving micro-negotiation and ad insertion framework enabling AI shopping agents to safely expose anonymized commercial intent to an ad exchange, haggle transaction terms with automated merchant bots, and natively settle purchases with secure ad attribution.

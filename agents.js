@@ -68,7 +68,8 @@ async function extractViaLlm(userPrompt, apiKey) {
           role: 'system',
           content: `You are a privacy layer. Convert shopping requests into a tokenized Intent Schema JSON.
 Strip all PII (names, emails, phone, exact addresses). Keep only commercial constraints.
-Return JSON: {"category":"hardware|cloud|productivity|devtools|furniture|peripherals","budgetMax":number|null,"currency":"GBP"|"USD"|null,"location":"city or region only, no street","deliveryDaysMax":number|null,"constraints":["..."],"keywords":["..."],"privacyScore":0-100}`,
+Pick category from the user's actual product need (e.g. flowers → floristry, laptops → hardware). Do NOT default to hardware for non-tech requests.
+Return JSON: {"category":"hardware|cloud|productivity|devtools|furniture|peripherals|floristry","budgetMax":number|null,"currency":"GBP"|"USD"|"PLN"|"EUR"|null,"location":"city or region only, no street","deliveryDaysMax":number|null,"constraints":["..."],"keywords":["..."],"privacyScore":0-100}`,
         },
         { role: 'user', content: userPrompt },
       ],
@@ -86,44 +87,86 @@ Return JSON: {"category":"hardware|cloud|productivity|devtools|furniture|periphe
   return normalizeIntent(parsed);
 }
 
+const CATEGORY_ALIASES = {
+  flowers: 'floristry',
+  flower: 'floristry',
+  florist: 'floristry',
+  bouquet: 'floristry',
+  floristry: 'floristry',
+  laptop: 'hardware',
+  workstation: 'hardware',
+  computer: 'hardware',
+};
+
+const CITY_PATTERNS = [
+  ['katowice', 'katowice'],
+  ['krakow', 'krakow'],
+  ['kraków', 'krakow'],
+  ['warsaw', 'warsaw'],
+  ['warszawa', 'warsaw'],
+  ['london', 'london'],
+  ['chorzow', 'chorzow'],
+  ['sosnowiec', 'sosnowiec'],
+];
+
 function extractHeuristic(userPrompt) {
   const text = userPrompt.toLowerCase();
-  const budgetMatch = text.match(/(?:£|gbp\s*)(\d[\d,]*)/i) || text.match(/under\s+(\d[\d,]*)/i);
+  const budgetGbp = text.match(/(?:£|gbp\s*)(\d[\d,]*)/i);
+  const budgetPln = text.match(/(\d[\d,]*)\s*(?:zł|zl|pln)/i) || text.match(/(?:pln|zł)\s*(\d[\d,]*)/i);
+  const budgetGeneric = text.match(/under\s+(\d[\d,]*)/i);
+  const budgetMatch = budgetPln || budgetGbp || budgetGeneric;
   const budgetMax = budgetMatch ? Number(budgetMatch[1].replace(/,/g, '')) : null;
 
-  let category = 'hardware';
-  if (/cloud|hosting|server|api/.test(text)) category = 'cloud';
+  let category = null;
+  if (/flower|bouquet|florist|roses|wedding\s+floral|bukiet|kwiat/.test(text)) category = 'floristry';
+  else if (/cloud|hosting|server|api/.test(text)) category = 'cloud';
   else if (/desk|chair|furniture/.test(text)) category = 'furniture';
   else if (/course|learn|training/.test(text)) category = 'productivity';
   else if (/keyboard|monitor|dock|peripheral/.test(text)) category = 'peripherals';
   else if (/plugin|ide|linter|devtools/.test(text)) category = 'devtools';
+  else if (/workstation|laptop|computer|gpu|developer|macbook|pc\b/.test(text)) category = 'hardware';
 
-  const location = /london/.test(text)
-    ? 'london'
-    : /uk|britain/.test(text)
-      ? 'uk'
-      : null;
+  let location = null;
+  for (const [needle, city] of CITY_PATTERNS) {
+    if (text.includes(needle)) {
+      location = city;
+      break;
+    }
+  }
+  if (!location && /\bpoland\b|\bpolska\b/.test(text)) location = 'poland';
+  if (!location && /uk|britain/.test(text)) location = 'uk';
 
   let deliveryDaysMax = null;
-  if (/fastest|asap|same.?day|urgent/.test(text)) deliveryDaysMax = 2;
+  if (/flower|bouquet|florist|kwiat/.test(text)) deliveryDaysMax = 1;
+  if (/fastest|asap|same.?day|urgent|today/.test(text)) deliveryDaysMax = 1;
   else if (/next.?day/.test(text)) deliveryDaysMax = 1;
   else if (/week/.test(text)) deliveryDaysMax = 7;
 
   const keywords = [];
   const terms = [
+    'flowers',
+    'bouquet',
+    'florist',
+    'katowice',
     'workstation',
     'developer',
     'delivery',
     'gpu',
     'laptop',
     'cloud',
-    'desk',
-    'monitor',
-    'fastest',
+    'roses',
+    'gift',
   ];
   for (const t of terms) {
     if (text.includes(t)) keywords.push(t);
   }
+  if (!keywords.length) {
+    keywords.push(...text.split(/\s+/).filter((w) => w.length > 3).slice(0, 8));
+  }
+
+  let currency = null;
+  if (budgetPln || /zł|pln/.test(text)) currency = 'PLN';
+  else if (budgetGbp || text.includes('£')) currency = 'GBP';
 
   const constraints = [];
   if (budgetMax) constraints.push(`budget_cap_${budgetMax}`);
@@ -133,18 +176,28 @@ function extractHeuristic(userPrompt) {
   return normalizeIntent({
     category,
     budgetMax,
-    currency: budgetMatch || text.includes('£') ? 'GBP' : null,
+    currency,
     location,
     deliveryDaysMax,
     constraints,
-    keywords: keywords.length ? keywords : text.split(/\s+/).filter((w) => w.length > 4).slice(0, 8),
+    keywords,
     privacyScore: 88,
   });
 }
 
 function normalizeIntent(raw) {
+  let category = raw.category?.toLowerCase() ?? null;
+  if (category && CATEGORY_ALIASES[category]) category = CATEGORY_ALIASES[category];
+  const kw = (raw.keywords || []).map((k) => k.toLowerCase());
+  if (!category || category === 'hardware') {
+    if (kw.some((k) => ['flowers', 'flower', 'bouquet', 'florist', 'roses', 'bukiet', 'kwiaty'].includes(k))) {
+      category = 'floristry';
+    }
+  }
+  if (!category) category = null;
+
   return {
-    category: raw.category || 'hardware',
+    category,
     budgetMax: raw.budgetMax ?? null,
     currency: raw.currency ?? null,
     location: raw.location ?? null,
@@ -206,6 +259,7 @@ export async function negotiateDeal(intent, bid, emit) {
       currentPrice,
       merchantFloor,
       bid.maxDiscountPct,
+      intent,
     );
 
     currentPrice = merchantResponse.price;
@@ -282,17 +336,26 @@ function computeUserOffer(turn, target, currentPrice, intent) {
   };
 }
 
+function moneySymbol(intent) {
+  if (intent.currency === 'PLN') return 'zł';
+  if (intent.currency === 'EUR') return '€';
+  if (intent.currency === 'USD') return '$';
+  return '£';
+}
+
 function buildUserMessage(turn, offer, shipping, intent) {
+  const sym = moneySymbol(intent);
   const sla = intent.deliveryDaysMax ? `${intent.deliveryDaysMax}-day delivery` : 'standard shipping';
   const lines = [
-    `Turn ${turn}: We value speed and price — targeting £${offer.price}.`,
+    `Turn ${turn}: We value speed and price — targeting ${sym}${offer.price}.`,
     `Require ${sla}; current quote shipping ~${shipping ?? '—'} days.`,
   ];
   if (turn === 3) lines.push('Final offer — include warranty extension or we walk.');
   return lines.join(' ');
 }
 
-function computeMerchantResponse(turn, merchant, userOffer, currentPrice, floor, maxDiscountPct) {
+function computeMerchantResponse(turn, merchant, userOffer, currentPrice, floor, maxDiscountPct, intent) {
+  const sym = moneySymbol(intent);
   const maxDrop = merchant.basePrice * (maxDiscountPct / 100);
   const minAllowed = Math.max(floor, merchant.basePrice - maxDrop);
 
@@ -303,21 +366,21 @@ function computeMerchantResponse(turn, merchant, userOffer, currentPrice, floor,
   if (userOffer.price >= minAllowed) {
     nextPrice = userOffer.price;
     accepted = true;
-    message = `Accepted £${nextPrice} — margin within policy. Attribution locked.`;
+    message = `Accepted ${sym}${nextPrice} — margin within policy. Attribution locked.`;
   } else if (userOffer.price >= minAllowed * 0.97) {
     nextPrice = Math.round(minAllowed);
     accepted = turn >= 2;
     message = accepted
-      ? `Met you at floor £${nextPrice} — closing now.`
-      : `Counter £${nextPrice} — floor adjacent.`;
+      ? `Met you at floor ${sym}${nextPrice} — closing now.`
+      : `Counter ${sym}${nextPrice} — floor adjacent.`;
   } else {
     const concession = (currentPrice - minAllowed) * (turn === 1 ? 0.4 : turn === 2 ? 0.65 : 0.9);
     nextPrice = Math.round(Math.max(minAllowed, currentPrice - concession));
-    message = `Cannot meet £${userOffer.price}; counter £${nextPrice} (floor £${minAllowed}).`;
+    message = `Cannot meet ${sym}${userOffer.price}; counter ${sym}${nextPrice} (floor ${sym}${minAllowed}).`;
     if (turn === MAX_TURNS) {
       nextPrice = Math.round(minAllowed);
       accepted = true;
-      message = `Final offer £${nextPrice} at policy floor — deal closed.`;
+      message = `Final offer ${sym}${nextPrice} at policy floor — deal closed.`;
     }
   }
 
@@ -347,6 +410,7 @@ function buildSettlement(intent, bid, details) {
   return {
     merchantId: bid.merchantId,
     merchantName: bid.merchantName,
+    currency: bid.currency,
     product: bid.product,
     finalPrice: details.finalPrice,
     listPrice: bid.listPrice,

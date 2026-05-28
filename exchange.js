@@ -9,7 +9,21 @@ const CATEGORIES = [
   'devtools',
   'furniture',
   'peripherals',
+  'floristry',
 ];
+
+const GENERIC_KEYWORDS = new Set([
+  'delivery',
+  'fastest',
+  'fast',
+  'cheap',
+  'best',
+  'buy',
+  'shop',
+  'local',
+  'same',
+  'day',
+]);
 
 /** @typedef {Object} Merchant
  * @property {string} id
@@ -221,6 +235,72 @@ const MERCHANTS = [
     shippingDaysMax: 5,
     keywords: ['laptop', 'refurb', 'budget', 'workstation'],
   },
+  {
+    id: 'm-katowice-blooms',
+    name: 'Katowice Blooms',
+    currency: 'PLN',
+    categories: ['floristry'],
+    regions: ['katowice', 'silesia', 'poland', 'pl'],
+    minBudget: 40,
+    maxBudget: 800,
+    baseMarginPct: 35,
+    maxDiscountPct: 18,
+    floorMarginPct: 12,
+    inventorySummary: 'Same-day bouquets and event florals in Katowice',
+    product: {
+      sku: 'KB-BOUQUET-CLASSIC',
+      title: 'Classic Rose & Seasonal Bouquet — same-day Katowice',
+      specs: ['24 stems', 'Local delivery 3h', 'Gift card included'],
+    },
+    basePrice: 149,
+    shippingDaysMin: 0,
+    shippingDaysMax: 1,
+    keywords: ['flowers', 'bouquet', 'roses', 'florist', 'katowice', 'delivery', 'gift'],
+  },
+  {
+    id: 'm-slaski-bukiet',
+    name: 'Śląski Bukiet',
+    currency: 'PLN',
+    categories: ['floristry'],
+    regions: ['katowice', 'chorzow', 'sosnowiec', 'silesia', 'poland'],
+    minBudget: 30,
+    maxBudget: 600,
+    baseMarginPct: 32,
+    maxDiscountPct: 22,
+    floorMarginPct: 10,
+    inventorySummary: 'Affordable daily flowers across Upper Silesia',
+    product: {
+      sku: 'SB-DAILY-MIX',
+      title: 'Daily Mixed Seasonal Flowers — Katowice metro',
+      specs: ['Hand-tied', 'Eco wrap', '2h express option'],
+    },
+    basePrice: 89,
+    shippingDaysMin: 0,
+    shippingDaysMax: 1,
+    keywords: ['flowers', 'florist', 'bouquet', 'katowice', 'cheap', 'local'],
+  },
+  {
+    id: 'm-euroflor-pl',
+    name: 'EuroFlor Poland',
+    currency: 'PLN',
+    categories: ['floristry'],
+    regions: ['poland', 'katowice', 'krakow', 'warsaw', 'eu'],
+    minBudget: 60,
+    maxBudget: 1200,
+    baseMarginPct: 28,
+    maxDiscountPct: 15,
+    floorMarginPct: 11,
+    inventorySummary: 'Premium weddings, funerals, and corporate floral',
+    product: {
+      sku: 'EF-PREMIUM-BOX',
+      title: 'Premium Florist Box — orchids & hydrangeas',
+      specs: ['Luxury packaging', 'Named occasion card', 'Nationwide cold-chain'],
+    },
+    basePrice: 279,
+    shippingDaysMin: 1,
+    shippingDaysMax: 2,
+    keywords: ['flowers', 'wedding', 'premium', 'bouquet', 'poland', 'delivery'],
+  },
 ];
 
 function token(prefix) {
@@ -243,13 +323,18 @@ function keywordOverlap(a, b) {
 
 function scoreMerchant(merchant, intent) {
   let score = 0;
+  const intentCategory = intent.category?.toLowerCase();
 
-  if (intent.category && merchant.categories.includes(intent.category)) {
-    score += 40;
+  const knownCategory = intentCategory && CATEGORIES.includes(intentCategory);
+  if (knownCategory && merchant.categories.includes(intentCategory)) {
+    score += 45;
+  } else if (knownCategory) {
+    score -= 50;
   }
 
-  const overlap = keywordOverlap(intent.keywords || [], merchant.keywords);
-  score += Math.min(overlap * 8, 32);
+  const intentKw = (intent.keywords || []).filter((k) => !GENERIC_KEYWORDS.has(k.toLowerCase()));
+  const overlap = keywordOverlap(intentKw.length ? intentKw : intent.keywords || [], merchant.keywords);
+  score += Math.min(overlap * 10, 35);
 
   if (intent.budgetMax != null) {
     if (intent.budgetMax >= merchant.minBudget && intent.budgetMax <= merchant.maxBudget) {
@@ -312,6 +397,7 @@ export function runAuction(intent, opts = {}) {
     return {
       merchantId: merchant.id,
       merchantName: merchant.name,
+      currency: merchant.currency || intent.currency || 'GBP',
       product: { ...merchant.product, inventorySummary: merchant.inventorySummary },
       listPrice: merchant.basePrice,
       maxDiscountPct: merchant.maxDiscountPct,
