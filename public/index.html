@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Braid Protocol — Agentic Commerce Visualizer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            braid: { 950: '#0a0e17', 900: '#0f1623', 800: '#151f32', 700: '#1e2a42' },
+            accent: { DEFAULT: '#22d3ee', dim: '#0891b2' },
+            thrad: '#a78bfa',
+          },
+          fontFamily: { mono: ['JetBrains Mono', 'ui-monospace', 'monospace'] },
+        },
+      },
+    };
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', system-ui, sans-serif; }
+    .glow { box-shadow: 0 0 40px rgba(34, 211, 238, 0.08); }
+    .terminal-line { animation: fadeIn 0.25s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    .pulse-dot { animation: pulse 1.5s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+  </style>
+</head>
+<body class="h-full bg-braid-950 text-slate-200 antialiased">
+  <div class="min-h-full flex flex-col">
+    <header class="border-b border-braid-700/80 bg-braid-900/90 backdrop-blur sticky top-0 z-20">
+      <div class="max-w-7xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-accent to-thrad flex items-center justify-center font-bold text-braid-950 text-sm">B</div>
+          <div>
+            <h1 class="text-lg font-semibold tracking-tight text-white">Braid Protocol</h1>
+            <p class="text-xs text-slate-400">Privacy layer → Thrad RTB → Micro-negotiation → Attribution</p>
+          </div>
+        </div>
+        <div id="status-pill" class="flex items-center gap-2 text-xs px-3 py-1.5 rounded-full bg-braid-800 border border-braid-700">
+          <span class="w-2 h-2 rounded-full bg-slate-500" id="ws-dot"></span>
+          <span id="ws-label">Connecting…</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 max-w-7xl mx-auto w-full px-4 py-6 space-y-6">
+      <section class="glow rounded-2xl border border-braid-700 bg-braid-900 p-5">
+        <label for="prompt" class="block text-sm font-medium text-slate-300 mb-2">Shopping agent intent (natural language)</label>
+        <div class="flex flex-col sm:flex-row gap-3">
+          <textarea
+            id="prompt"
+            rows="2"
+            class="flex-1 rounded-xl bg-braid-950 border border-braid-700 px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-accent/50 resize-none font-mono"
+            placeholder="Find the fastest delivery option for a developer workstation under £2500 in London"
+          >Find the fastest delivery option for a developer workstation under £2500 in London</textarea>
+          <div class="flex sm:flex-col gap-2">
+            <button id="run-btn" type="button" class="px-6 py-3 rounded-xl bg-accent text-braid-950 font-semibold text-sm hover:bg-cyan-300 transition disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap">
+              Run pipeline
+            </button>
+            <button id="reset-btn" type="button" class="px-4 py-3 rounded-xl border border-braid-700 text-slate-400 text-sm hover:border-slate-500 transition">
+              Reset metrics
+            </button>
+          </div>
+        </div>
+        <div id="lifecycle" class="mt-4 flex flex-wrap gap-2 text-xs"></div>
+      </section>
+
+      <div class="grid lg:grid-cols-3 gap-6">
+        <section class="lg:col-span-1 rounded-2xl border border-braid-700 bg-braid-900 p-4 flex flex-col">
+          <h2 class="text-sm font-semibold text-accent mb-3 flex items-center gap-2">
+            <span class="text-lg">①</span> Sanitized intent schema
+          </h2>
+          <pre id="intent-panel" class="flex-1 text-xs font-mono text-slate-400 bg-braid-950 rounded-xl p-3 overflow-auto min-h-[200px] border border-braid-700/50">Awaiting run…</pre>
+        </section>
+
+        <section class="lg:col-span-2 rounded-2xl border border-braid-700 bg-braid-900 p-4">
+          <h2 class="text-sm font-semibold text-thrad mb-3 flex items-center gap-2">
+            <span class="text-lg">②</span> Thrad RTB — competing merchant bids
+          </h2>
+          <div id="bids-grid" class="grid sm:grid-cols-2 gap-3 min-h-[120px]">
+            <p class="text-sm text-slate-500 col-span-2">No auction yet.</p>
+          </div>
+        </section>
+      </div>
+
+      <div class="grid lg:grid-cols-2 gap-6">
+        <section class="rounded-2xl border border-braid-700 bg-braid-900 overflow-hidden flex flex-col min-h-[320px]">
+          <div class="px-4 py-3 border-b border-braid-700 flex items-center justify-between bg-braid-950/50">
+            <h2 class="text-sm font-semibold text-amber-400 flex items-center gap-2">
+              <span class="text-lg">③</span> Agent negotiation terminal
+            </h2>
+            <span class="text-xs text-slate-500 font-mono">3-turn max</span>
+          </div>
+          <div id="terminal" class="flex-1 p-4 font-mono text-xs overflow-y-auto max-h-[360px] space-y-2 bg-[#0d1117]">
+            <p class="text-slate-600">// User Agent vs Merchant Bidding Agent</p>
+          </div>
+        </section>
+
+        <section class="space-y-4">
+          <div class="rounded-2xl border border-braid-700 bg-braid-900 p-4">
+            <h2 class="text-sm font-semibold text-emerald-400 mb-3 flex items-center gap-2">
+              <span class="text-lg">④</span> Agent-centric metrics
+            </h2>
+            <div id="metrics-grid" class="grid grid-cols-3 gap-3">
+              <div class="rounded-xl bg-braid-950 border border-braid-700 p-3 text-center">
+                <p class="text-[10px] uppercase tracking-wider text-slate-500">CPIM</p>
+                <p id="metric-cpim" class="text-xl font-semibold text-white mt-1">—</p>
+                <p class="text-[10px] text-slate-500 mt-1">Cost / intent match</p>
+              </div>
+              <div class="rounded-xl bg-braid-950 border border-braid-700 p-3 text-center">
+                <p class="text-[10px] uppercase tracking-wider text-slate-500">ACR</p>
+                <p id="metric-acr" class="text-xl font-semibold text-white mt-1">—</p>
+                <p class="text-[10px] text-slate-500 mt-1">Conversion rate %</p>
+              </div>
+              <div class="rounded-xl bg-braid-950 border border-braid-700 p-3 text-center">
+                <p class="text-[10px] uppercase tracking-wider text-slate-500">NMY</p>
+                <p id="metric-nmy" class="text-xl font-semibold text-white mt-1">—</p>
+                <p class="text-[10px] text-slate-500 mt-1">Margin yield %</p>
+              </div>
+            </div>
+          </div>
+
+          <div id="receipt" class="rounded-2xl border border-dashed border-braid-700 bg-braid-900/50 p-6 min-h-[200px] flex flex-col items-center justify-center text-center">
+            <p class="text-slate-500 text-sm">Receipt will appear after settlement</p>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="border-t border-braid-800 py-3 text-center text-xs text-slate-600">
+      Braid Protocol · Vanilla JS · Thrad attribution simulation
+    </footer>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const phases = ['intent', 'auction', 'negotiation', 'settlement'];
+    let ws;
+    let running = false;
+
+    const lifecycleLabels = {
+      intent: 'Context extraction',
+      auction: 'RTB auction',
+      negotiation: 'Micro-negotiation',
+      settlement: 'Attribution',
+    };
+
+    function setWsStatus(connected) {
+      $('ws-dot').className = `w-2 h-2 rounded-full ${connected ? 'bg-emerald-400 pulse-dot' : 'bg-red-500'}`;
+      $('ws-label').textContent = connected ? 'WebSocket live' : 'Disconnected';
+    }
+
+    function renderLifecycle(activeIdx = -1, done = []) {
+      const el = $('lifecycle');
+      el.replaceChildren();
+      phases.forEach((p, i) => {
+        const chip = document.createElement('span');
+        const isDone = done.includes(p);
+        const isActive = i === activeIdx;
+        chip.className = [
+          'px-3 py-1 rounded-full border text-xs font-medium transition',
+          isDone ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300' : '',
+          isActive ? 'border-accent/60 bg-accent/10 text-accent animate-pulse' : '',
+          !isDone && !isActive ? 'border-braid-700 text-slate-500' : '',
+        ].join(' ');
+        chip.textContent = lifecycleLabels[p];
+        el.appendChild(chip);
+      });
+    }
+
+    function appendTerminal(line, agent) {
+      const row = document.createElement('div');
+      row.className = 'terminal-line flex gap-2';
+      const tag = document.createElement('span');
+      tag.className = agent === 'user' ? 'text-cyan-400 shrink-0' : agent === 'merchant' ? 'text-violet-400 shrink-0' : 'text-slate-500 shrink-0';
+      tag.textContent = agent === 'user' ? '[USER]' : agent === 'merchant' ? '[MERCHANT]' : '[SYS]';
+      const text = document.createElement('span');
+      text.className = 'text-slate-300';
+      text.textContent = line;
+      row.appendChild(tag);
+      row.appendChild(text);
+      $('terminal').appendChild(row);
+      $('terminal').scrollTop = $('terminal').scrollHeight;
+    }
+
+    function renderIntent(schema) {
+      $('intent-panel').textContent = JSON.stringify(schema, null, 2);
+    }
+
+    function renderBids(bids) {
+      const grid = $('bids-grid');
+      grid.replaceChildren();
+      if (!bids?.length) {
+        const p = document.createElement('p');
+        p.className = 'text-sm text-slate-500 col-span-2';
+        p.textContent = 'No qualifying merchants for this intent.';
+        grid.appendChild(p);
+        return;
+      }
+      bids.forEach((bid, i) => {
+        const card = document.createElement('article');
+        card.className = `rounded-xl border p-3 ${i === 0 ? 'border-thrad/60 bg-thrad/5' : 'border-braid-700 bg-braid-950'}`;
+        card.innerHTML = `
+          <div class="flex justify-between items-start gap-2 mb-2">
+            <h3 class="font-semibold text-sm text-white">${bid.merchantName}</h3>
+            <span class="text-xs font-mono px-2 py-0.5 rounded bg-braid-800 text-accent">${bid.matchScore}%</span>
+          </div>
+          <p class="text-xs text-slate-400 mb-2">${bid.product?.title || ''}</p>
+          <div class="flex justify-between text-xs font-mono">
+            <span class="text-slate-300">£${bid.listPrice}</span>
+            <span class="text-slate-500">max −${bid.maxDiscountPct}%</span>
+          </div>
+          <p class="text-[10px] text-slate-600 mt-2 font-mono truncate" title="${bid.attributionToken}">${bid.attributionToken}</p>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    function renderMetrics(m) {
+      if (!m) return;
+      $('metric-cpim').textContent = m.CPIM ?? '—';
+      $('metric-acr').textContent = `${m.ACR ?? 0}%`;
+      $('metric-nmy').textContent = `${m.NegotiatedMarginYield ?? 0}%`;
+    }
+
+    function renderReceipt(winner) {
+      const el = $('receipt');
+      el.replaceChildren();
+      if (!winner) {
+        el.innerHTML = '<p class="text-slate-500 text-sm">No deal closed.</p>';
+        return;
+      }
+      const badge = document.createElement('div');
+      badge.className = 'inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-thrad/20 border border-thrad/40 text-thrad text-xs font-semibold mb-4';
+      badge.textContent = '✓ Thrad Proof of Conversion';
+      el.appendChild(badge);
+
+      const title = document.createElement('h3');
+      title.className = 'text-lg font-semibold text-white mb-1';
+      title.textContent = winner.product?.title || 'Purchase settled';
+      el.appendChild(title);
+
+      const price = document.createElement('p');
+      price.className = 'text-2xl font-bold text-emerald-400 mb-3';
+      price.textContent = `£${winner.finalPrice} · −${Math.round(winner.discountPct || 0)}%`;
+      el.appendChild(price);
+
+      const meta = document.createElement('pre');
+      meta.className = 'text-[10px] font-mono text-left text-slate-500 bg-braid-950 rounded-lg p-3 w-full max-w-md overflow-auto border border-braid-700';
+      meta.textContent = JSON.stringify(winner.proofOfConversion, null, 2);
+      el.appendChild(meta);
+    }
+
+    function connectWs() {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      ws = new WebSocket(`${proto}://${location.host}/ws`);
+
+      ws.onopen = () => setWsStatus(true);
+      ws.onclose = () => {
+        setWsStatus(false);
+        setTimeout(connectWs, 2000);
+      };
+      ws.onerror = () => setWsStatus(false);
+
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        handleWsMessage(msg);
+      };
+    }
+
+    function handleWsMessage(msg) {
+      if (msg.type === 'connected') return;
+
+      if (msg.type === 'event') {
+        if (msg.phase === 'intent') {
+          if (msg.status === 'start') renderLifecycle(0, []);
+          if (msg.status === 'done' && msg.schema) {
+            renderIntent(msg.schema);
+            renderLifecycle(1, ['intent']);
+          }
+        }
+        if (msg.phase === 'negotiation' && msg.agent && msg.message) {
+          renderLifecycle(2, ['intent', 'auction']);
+          appendTerminal(`T${msg.turn} · ${msg.message}`, msg.agent);
+        }
+        if (msg.type === 'bid_highlight') {
+          /* bids rendered on auction complete */
+        }
+      }
+
+      if (msg.type === 'run_start') {
+        $('terminal').replaceChildren();
+        appendTerminal(`Pipeline started: "${msg.prompt.slice(0, 80)}…"`, 'sys');
+        renderLifecycle(0, []);
+        $('receipt').innerHTML = '<p class="text-slate-500 text-sm">Negotiating…</p>';
+      }
+
+      if (msg.type === 'event' && msg.phase === 'auction' && msg.status === 'done') {
+        renderBids(msg.bids);
+        renderLifecycle(2, ['intent', 'auction']);
+      }
+
+      if (msg.type === 'run_complete') {
+        running = false;
+        $('run-btn').disabled = false;
+        if (msg.intent) renderIntent(msg.intent);
+        if (msg.auction) renderBids(msg.auction.bids);
+        renderMetrics(msg.metrics);
+        renderLifecycle(-1, phases);
+        if (msg.winner) {
+          renderReceipt(msg.winner);
+          appendTerminal('Deal finalized — Proof of Conversion signed.', 'sys');
+        } else {
+          renderReceipt(null);
+          appendTerminal('Pipeline complete — no settlement.', 'sys');
+        }
+      }
+
+      if (msg.type === 'error') {
+        running = false;
+        $('run-btn').disabled = false;
+        appendTerminal(`Error: ${msg.error}`, 'sys');
+      }
+    }
+
+    function runPipeline() {
+      if (running || !ws || ws.readyState !== WebSocket.OPEN) return;
+      const prompt = $('prompt').value.trim();
+      if (!prompt) return;
+      running = true;
+      $('run-btn').disabled = true;
+      ws.send(JSON.stringify({ type: 'run', prompt }));
+    }
+
+    async function resetMetrics() {
+      await fetch('/api/reset-metrics', { method: 'POST' });
+      renderMetrics({ CPIM: 0, ACR: 0, NegotiatedMarginYield: 0 });
+    }
+
+    $('run-btn').addEventListener('click', runPipeline);
+    $('reset-btn').addEventListener('click', resetMetrics);
+
+    renderLifecycle();
+    connectWs();
+
+    fetch('/api/health')
+      .then((r) => r.json())
+      .then((h) => {
+        if (!h.llm) appendTerminal('LLM key not set — server uses heuristic intent parser.', 'sys');
+      })
+      .catch(() => {});
+  </script>
+</body>
+</html>
